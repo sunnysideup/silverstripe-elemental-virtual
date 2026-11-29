@@ -35,6 +35,10 @@ class LinkableElementSearchContext extends SearchContext
             $list = $list->filter([$this->titleField . ':PartialMatch' => $term]);
         }
 
+        if (is_array($limit)) {
+            return $list->limit($limit['limit'] ?? null, $limit['start'] ?? 0);
+        }
+
         return $limit ? $list->limit($limit) : $list;
     }
 }

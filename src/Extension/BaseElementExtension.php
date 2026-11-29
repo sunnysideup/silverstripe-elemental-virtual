@@ -2,12 +2,12 @@
 
 namespace DNADesign\ElementalVirtual\Extensions;
 
-use SilverStripe\Forms\FormField;
 use DNADesign\Elemental\Models\ElementalArea;
 use DNADesign\ElementalVirtual\Api\UpdateVirtualTitles;
 use DNADesign\ElementalVirtual\Forms\ElementalGridFieldDeleteAction;
 use DNADesign\ElementalVirtual\Model\ElementVirtual;
 use SilverStripe\Forms\FieldList;
+use SilverStripe\Forms\FormField;
 use SilverStripe\Forms\GridField\GridFieldAddExistingAutocompleter;
 use SilverStripe\Forms\GridField\GridFieldAddNewButton;
 use SilverStripe\Forms\GridField\GridFieldDeleteAction;
@@ -54,7 +54,6 @@ class BaseElementExtension extends Extension
 
         $owner->AvailableGlobally = $default;
     }
-
 
     public function onRequireDefaultRecords(): void
     {
@@ -113,13 +112,16 @@ class BaseElementExtension extends Extension
             $title = self::no_title_string();
         }
 
-        $summary = sprintf(
-            '%s (%s #%s - %s)',
-            $title,
+        $suffix = sprintf(
+            ' (%s #%s - %s)',
             trim((string) $owner->getType()),
             $owner->ID,
             $usage
         );
+
+        // Shorten the title rather than the suffix so the type, ID and usage stay visible
+        $titleLength = max(0, self::VIRTUAL_LOOKUP_TITLE_MAX_LENGTH - mb_strlen($suffix));
+        $summary = mb_substr($title, 0, $titleLength) . $suffix;
 
         $owner->invokeWithExtensions('updateVirtualLinkedSummary', $summary);
 
@@ -234,7 +236,6 @@ class BaseElementExtension extends Extension
             }
         }
     }
-
 
     public function onBeforeWrite()
     {

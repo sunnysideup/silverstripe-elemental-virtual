@@ -2,10 +2,10 @@
 
 namespace DNADesign\ElementalVirtual\Model;
 
-use Override;
 use DNADesign\Elemental\Models\BaseElement;
 use DNADesign\ElementalVirtual\Extensions\BaseElementExtension;
 use DNADesign\ElementalVirtual\Search\LinkableElementSearchContext;
+use Override;
 use SilverStripe\Control\Director;
 use SilverStripe\Core\Convert;
 use SilverStripe\Forms\DropdownField;
@@ -79,7 +79,6 @@ class ElementVirtual extends BaseElement
 
         $this->LinkedElement()->setVirtualOwner($this);
     }
-
 
     #[Override]
     public function getCMSFields()

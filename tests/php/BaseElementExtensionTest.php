@@ -12,6 +12,7 @@ use DNADesign\ElementalVirtual\Tests\Src\TestPage;
 use DNADesign\ElementalVirtual\Model\ElementVirtual;
 use PHPUnit\Framework\Attributes\DataProvider;
 use SilverStripe\Core\Config\Config;
+use DNADesign\ElementalVirtual\Search\LinkableElementSearchContext;
 use SilverStripe\Dev\SapphireTest;
 use SilverStripe\ORM\DataObject;
 use SilverStripe\ORM\DB;
@@ -280,5 +281,32 @@ class BaseElementExtensionTest extends SapphireTest
         $element->forTemplate();
 
         $this->assertArrayHasKey('TestElementControllerInit', Requirements::backend()->getCustomScripts());
+    }
+
+    public function testLongTitleIsShortenedWithoutLosingTheSuffix(): void
+    {
+        $linked = TestElement::create([
+            'Title' => str_repeat('B', 220),
+            'ParentID' => $this->page->ElementalAreaID,
+        ]);
+        $linked->write();
+        $linked = TestElement::get()->byID($linked->ID);
+
+        $this->assertSame(200, mb_strlen($linked->VirtualLookupTitle));
+        $this->assertStringEndsWith(
+            sprintf(' (%s #%s - used on Page 1)', $linked->getType(), $linked->ID),
+            $linked->VirtualLookupTitle
+        );
+    }
+
+    public function testLinkableElementSearchContextHandlesArrayLimit(): void
+    {
+        $list = BaseElement::get();
+        $context = LinkableElementSearchContext::create($list, 'VirtualLookupTitle');
+
+        $arrayLimit = ['start' => 0, 'limit' => 1];
+        $this->assertLessThanOrEqual(1, $context->getQuery(['Term' => ''], false, $arrayLimit)->count());
+        $this->assertLessThanOrEqual(1, $context->getQuery(['Term' => ''], false, 1)->count());
+        $this->assertSame($list->count(), $context->getQuery(['Term' => ''])->count());
     }
 }

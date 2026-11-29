@@ -12,9 +12,8 @@
     "minimum-stability": "dev",
     "prefer-stable": true,
     "require": {
-        "php": "^8.1",
-        "dnadesign/silverstripe-elemental": "^6",
-        "silverstripe/tagfield": "^4"
+        "php": "^8.3",
+        "dnadesign/silverstripe-elemental": "^6"
     },
     "require-dev": {
         "silverstripe/recipe-testing": "^4",

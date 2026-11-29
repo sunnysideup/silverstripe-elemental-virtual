@@ -25,21 +25,27 @@ class ResetGloballyEnabledElements extends BuildTask
         $elementClasses = ClassInfo::subclassesFor(BaseElement::class);
         $default = Config::inst()->get(BaseElement::class, 'default_global_elements') ? 1 : 0;
 
+        $table = BaseElement::singleton()->baseTable();
+        $tables = [
+            $table => 'ID',
+            $table . '_Live' => 'ID',
+            $table . '_Versions' => 'RecordID',
+        ];
+
         // first update all to the default
-        DB::query('UPDATE Element SET AvailableGlobally = ' . $default);
-        DB::query('UPDATE Element_Live SET AvailableGlobally = ' . $default);
-        DB::query('UPDATE Element_Versions SET AvailableGlobally = ' . $default);
+        foreach (array_keys($tables) as $tableName) {
+            DB::query(sprintf('UPDATE "%s" SET "AvailableGlobally" = %d', $tableName, $default));
+        }
 
         foreach ($elementClasses as $class) {
             $isGlobal = Config::inst()->get($class, 'default_global_elements') ? 1 : 0;
             $ids = $class::get()->getIDList();
             if (!empty($ids)) {
                 $idStr = implode(',', array_map('intval', $ids));
-                $tables = ['Element' => 'ID', 'Element_Live' => 'ID', 'Element_Versions' => 'RecordID'];
-                foreach ($tables as $table => $idColumn) {
+                foreach ($tables as $tableName => $idColumn) {
                     DB::query(sprintf(
                         'UPDATE "%s" SET "AvailableGlobally" = %d WHERE "%s" IN (%s)',
-                        $table,
+                        $tableName,
                         $isGlobal,
                         $idColumn,
                         $idStr
