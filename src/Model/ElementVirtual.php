@@ -5,14 +5,16 @@ namespace DNADesign\ElementalVirtual\Model;
 use Override;
 use DNADesign\Elemental\Models\BaseElement;
 use DNADesign\ElementalVirtual\Extensions\BaseElementExtension;
+use DNADesign\ElementalVirtual\Search\LinkableElementSearchContext;
+use SilverStripe\Control\Director;
 use SilverStripe\Core\Convert;
 use SilverStripe\Forms\DropdownField;
 use SilverStripe\Forms\FieldList;
 use SilverStripe\Forms\LiteralField;
 use SilverStripe\Forms\SearchableDropdownField;
-use SilverStripe\Model\List\Map;
 use SilverStripe\ORM\DataList;
 use SilverStripe\ORM\DataObject;
+use Stringable;
 
 /**
  * Virtual Linked Element.
@@ -104,37 +106,85 @@ class ElementVirtual extends BaseElement
             }
 
             if ($this->LinkedElementID) {
-                $message = sprintf(
-                    '<p>%s</p><p><a href="%2$s" target="_blank">Click here to edit the original</a></p>',
-                    _t(self::class . '.VirtualDescription', 'This is a virtual copy of an element.'),
-                    $this->LinkedElement()->getEditLink()
-                );
+                $description = _t(self::class . '.VirtualDescription', 'This is a virtual copy of an element.');
+                $editLink = $this->getLinkedElementEditLink();
+
+                if ($editLink) {
+                    $message = sprintf(
+                        '<p>%s</p><p><a href="%s" target="_blank">%s</a></p>',
+                        $description,
+                        Convert::raw2att($editLink),
+                        _t(self::class . '.EditOriginal', 'Click here to edit the original')
+                    );
+                } else {
+                    $message = sprintf(
+                        '<p>%s</p><p class="message warning">%s</p>',
+                        $description,
+                        _t(
+                            self::class . '.OriginalNotEditable',
+                            'The original element can\'t be edited because the page it belongs to has been ' .
+                                'archived or deleted. Restore that page, or link this block to a different element.'
+                        )
+                    );
+                }
 
                 $fields->addFieldToTab('Root.Main', LiteralField::create('Existing', $message));
             }
         });
         $fields = parent::getCMSFields();
         $field = $fields->dataFieldByName('LinkedElementID');
-        $list = BaseElement::get()->filter(['AvailableGlobally' => 1])
-                    ->sort(['VirtualLookupTitle' => 'ASC'])
-                    ->exclude(['ClassName' => ElementVirtual::class]);
-        $list = $this->sortDataListBetter(
-            $list,
-            'VirtualLookupTitle',
-            [
-                BaseElementExtension::not_in_use_string(),
-                BaseElementExtension::no_title_string()
-            ]
-        );
+        $titleField = $this->config()->get('linkable_title_field');
+        $list = $this->getLinkableElements();
+
         if ($field instanceof SearchableDropdownField) {
-            $field->setSource($list);
+            $field
+                ->setSource($list)
+                ->setLabelField($titleField)
+                ->setSearchContext(LinkableElementSearchContext::create($list, $titleField));
         } elseif ($field instanceof DropdownField) {
             $field
-                ->setSource($list->map('ID', 'VirtualLookupTitle')->toArray())
+                ->setSource($list->map('ID', $titleField)->toArray())
                 ->setEmptyString(_t(self::class . '.SelectElement', '-- Select an element --'));
         }
 
         return $fields;
+    }
+
+    /**
+     * Elements that can be selected as the linked element, sorted by lookup
+     * title with untitled and unused elements at the end of the list.
+     */
+    public function getLinkableElements(): DataList
+    {
+        $titleField = $this->config()->get('linkable_title_field');
+        $list = BaseElement::get()
+            ->filter(['AvailableGlobally' => 1])
+            ->exclude(['ClassName' => ElementVirtual::class]);
+
+        return $this->sortDataListBetter(
+            $list,
+            $titleField,
+            [
+                BaseElementExtension::no_title_string(),
+                BaseElementExtension::not_in_use_string(),
+            ]
+        );
+    }
+
+    /**
+     * The CMS edit link for the linked element, or null if it can't be edited
+     * (e.g. it no longer exists, or the page it's on has been archived)
+     */
+    public function getLinkedElementEditLink(): ?string
+    {
+        $linked = $this->LinkedElement();
+        if (!$linked || !$linked->exists()) {
+            return null;
+        }
+
+        $link = $linked->getCMSEditLink();
+
+        return $link ? Director::absoluteURL($link) : null;
     }
 
     /**
@@ -182,9 +232,22 @@ class ElementVirtual extends BaseElement
     #[Override]
     public function getSummary(): ?string
     {
-        if ($linked = $this->LinkedElement()) {
-            return $linked->getSummary();
+        $linked = $this->LinkedElement();
+        if (!$linked || !$linked->exists()) {
+            return null;
         }
+
+        // Linked elements may return a DBField (e.g. DBHTMLText) or another
+        // non-string value, which can't be serialised into the block schema (#28)
+        $summary = $linked->getSummary();
+        if (is_string($summary)) {
+            return $summary;
+        }
+        if (is_scalar($summary) || $summary instanceof Stringable) {
+            return (string) $summary;
+        }
+
+        return null;
     }
 
     /**
@@ -193,9 +256,12 @@ class ElementVirtual extends BaseElement
     #[Override]
     public function getTitle(): ?string
     {
-        if ($linked = $this->LinkedElement()) {
+        $linked = $this->LinkedElement();
+        if ($linked && $linked->exists()) {
             return $linked->Title;
         }
+
+        return null;
     }
 
     /**
@@ -204,7 +270,12 @@ class ElementVirtual extends BaseElement
     #[Override]
     public function forTemplate($holder = true): string
     {
-        if ($linked = $this->LinkedElement()) {
+        $linked = $this->LinkedElement();
+        if ($linked && $linked->exists()) {
+            // Initialise the linked element's controller, as ElementalArea::ElementControllers()
+            // would for a normal block, so any requirements it adds in init() are loaded
+            $linked->getController();
+
             return $linked->forTemplate($holder);
         }
 
@@ -225,15 +296,13 @@ class ElementVirtual extends BaseElement
             return $list;
         }
 
+        $column = Convert::symbol2sql($list->dataClass()::singleton()->baseTable() . '.' . $column);
         $cases = '';
-        foreach ($stringsToDemote as $index => $phrase) {
-            $escaped = Convert::raw2sql($phrase);
-            $cases .= "WHEN \"{$column}\" LIKE '%{$escaped}%' THEN {$index} ";
+        foreach (array_values($stringsToDemote) as $index => $phrase) {
+            $escaped = Convert::raw2sql('%' . $phrase . '%');
+            $cases .= sprintf("WHEN %s LIKE '%s' THEN %d ", $column, $escaped, $index + 1);
         }
 
-        $demoteSQL = "CASE {$cases} ELSE -1 END";
-
-        return $list->orderBy($demoteSQL . ' ASC');
+        return $list->orderBy(sprintf('CASE %sELSE 0 END ASC, %s ASC', $cases, $column));
     }
-
 }
